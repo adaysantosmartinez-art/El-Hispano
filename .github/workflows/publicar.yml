@@ -1,0 +1,56 @@
+name: Actualizar y publicar EL HISPANO
+
+on:
+  workflow_dispatch:          # botón «Run workflow» en la pestaña Actions
+  push:
+    branches: [main]          # al subir cambios al código
+    paths-ignore: ["README.md", "legacy/**", "site/**"]
+  schedule:
+    - cron: "7 * * * *"       # cada hora, al minuto 7 (evita la congestión de la hora en punto)
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Una sola publicación a la vez; si llega otra, la pendiente sustituye a la anterior.
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pruebas automáticas (sin Internet)
+        run: python -m unittest discover -s tests -t . -v
+
+      # Si NO se descarga ninguna noticia, generar.py termina con error y no se
+      # publica nada: la web conserva la última edición buena.
+      - name: Generar el periódico (carpeta site/)
+        run: python generar.py --no-abrir --salida site
+
+      - name: Preparar GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Subir la página
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Publicar
+        id: deployment
+        uses: actions/deploy-pages@v4
